@@ -84,6 +84,7 @@ fun ChargeScopeApp(viewModel: ChargeViewModel = viewModel()) {
     val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
     val samples by viewModel.samples.collectAsStateWithLifecycle()
     val invertPolarity by viewModel.invertPolarity.collectAsStateWithLifecycle()
+    val privilegedStatus by viewModel.privilegedStatus.collectAsStateWithLifecycle()
     var showAbout by rememberSaveable { mutableStateOf(false) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -139,6 +140,9 @@ fun ChargeScopeApp(viewModel: ChargeViewModel = viewModel()) {
             snapshot = snapshot,
             invertPolarity = invertPolarity,
             onInvertPolarityChange = viewModel::setInvertPolarity,
+            privilegedStatus = privilegedStatus,
+            onRequestPrivilegedAccess = viewModel::requestPrivilegedAccess,
+            onRefreshPrivileged = viewModel::refreshPrivilegedAccess,
             onDismiss = { showAbout = false },
         )
     }

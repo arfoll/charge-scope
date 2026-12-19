@@ -18,12 +18,16 @@
 
 package dev.chargescope.app.ui
 
+import android.content.Context
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,6 +43,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -47,6 +52,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -54,7 +60,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.chargescope.app.data.ChargeSnapshot
+import dev.chargescope.app.data.PrivilegedState
+import dev.chargescope.app.data.PrivilegedStatus
 import dev.chargescope.app.data.ProtocolEstimate
+import dev.chargescope.app.privileged.ShizukuKernelBridge
+import dev.chargescope.app.ui.theme.AlertCoral
 import dev.chargescope.app.ui.theme.ChargeGreen
 import dev.chargescope.app.ui.theme.ElectricCyan
 import dev.chargescope.app.ui.theme.Hairline
@@ -80,10 +90,14 @@ fun AboutSheet(
     snapshot: ChargeSnapshot?,
     invertPolarity: Boolean,
     onInvertPolarityChange: (Boolean) -> Unit,
+    privilegedStatus: PrivilegedStatus,
+    onRequestPrivilegedAccess: () -> Unit,
+    onRefreshPrivileged: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -170,6 +184,20 @@ fun AboutSheet(
 
             Spacer(Modifier.height(22.dp))
 
+            PrivilegedDetectionSection(
+                status = privilegedStatus,
+                onRequestAccess = onRequestPrivilegedAccess,
+                onRefresh = onRefreshPrivileged,
+                onOpenManager = {
+                    openShizukuManager(context) {
+                        uriHandler.openUri(ShizukuKernelBridge.SHIZUKU_DOWNLOAD_URL)
+                    }
+                },
+                onGetShizuku = { uriHandler.openUri(ShizukuKernelBridge.SHIZUKU_DOWNLOAD_URL) },
+            )
+
+            Spacer(Modifier.height(22.dp))
+
             ProtocolEvidenceSection(snapshot = snapshot)
 
             Spacer(Modifier.height(22.dp))
@@ -193,24 +221,27 @@ fun AboutSheet(
                 InfoBullet(
                     "Voltage, current, level, temperature, status, health and cycle count come from Android's " +
                         "BatteryManager. Charger voltage, input current and protocol nodes come from the kernel " +
-                        "and are shown only when readable.",
+                        "and are shown when readable, either directly or through the optional Shizuku helper.",
                 )
                 InfoBullet(
                     "PPS, Quick Charge and USB PD have no public Android API. When kernel nodes such as usb_type, " +
-                        "real_type, online, pps_active or pd_active are readable, the card shows direct readings " +
-                        "(Active / Not active). When they are not, the card shows an amber EST. guess based on " +
-                        "battery power, charger limits and USB data state; guesses are always marked and never " +
-                        "mixed with direct readings.",
+                        "real_type, online, pps_active or pd_active are readable (directly or via Shizuku), the " +
+                        "card shows direct readings (Active / Not active). When they are not, the card shows an " +
+                        "amber EST. guess based on battery power, charger limits and USB data state; guesses are " +
+                        "always marked and never mixed with direct readings.",
                 )
                 InfoBullet(
                     "USB data mode, active functions and whether a host such as a PC is attached come from Android's " +
                         "sticky USB state broadcast (MTP, PTP, ADB, tethering, webcam, MIDI, ...). Link speed and " +
-                        "USB generation are read from kernel UDC / Type-C nodes when available. There is no public " +
-                        "API for link speed, so it is reported as unavailable rather than guessed.",
+                        "USB generation come from kernel UDC / Type-C nodes or the hidden UsbManager bandwidth API " +
+                        "inside the optional Shizuku helper when available. There is no public API for link speed, " +
+                        "so it is reported as unavailable rather than guessed.",
                 )
                 InfoBullet(
                     "History records one sample every two seconds while the app is on screen, keeps the most " +
-                        "recent hour in private app storage, and is never uploaded. The app requests no permissions.",
+                        "recent hour in private app storage, and is never uploaded. The app has no INTERNET " +
+                        "permission and asks for no runtime permissions; optional Shizuku access is brokered by " +
+                        "the Shizuku app.",
                 )
             }
 
@@ -295,6 +326,184 @@ fun AboutSheet(
 }
 
 @Composable
+private fun PrivilegedDetectionSection(
+    status: PrivilegedStatus,
+    onRequestAccess: () -> Unit,
+    onRefresh: () -> Unit,
+    onOpenManager: () -> Unit,
+    onGetShizuku: () -> Unit,
+) {
+    val active = status.isActive
+    val chipText = when (status.state) {
+        PrivilegedState.CHECKING -> "CHECKING"
+        PrivilegedState.SHIZUKU_NOT_INSTALLED -> "NOT INSTALLED"
+        PrivilegedState.SHIZUKU_NOT_RUNNING -> "NOT RUNNING"
+        PrivilegedState.PERMISSION_NEEDED, PrivilegedState.PERMISSION_DENIED -> "PERMISSION"
+        PrivilegedState.STARTING -> "STARTING"
+        PrivilegedState.ACTIVE_SHELL, PrivilegedState.ACTIVE_ROOT -> "ACTIVE"
+        PrivilegedState.ERROR -> "ERROR"
+        PrivilegedState.UNAVAILABLE -> "UNAVAILABLE"
+    }
+    val chipColor = when {
+        active -> ChargeGreen
+        status.state == PrivilegedState.ERROR || status.state == PrivilegedState.UNAVAILABLE -> AlertCoral
+        status.state == PrivilegedState.SHIZUKU_NOT_INSTALLED ||
+            status.state == PrivilegedState.SHIZUKU_NOT_RUNNING -> TextTertiary
+        else -> WarmAmber
+    }
+
+    Text(
+        text = "REAL DETECTION VIA SHIZUKU (OPTIONAL)",
+        style = MaterialTheme.typography.labelMedium,
+        color = TextSecondary,
+    )
+    Spacer(Modifier.height(8.dp))
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = PanelRaised,
+        border = BorderStroke(
+            1.dp,
+            if (active) ChargeGreen.copy(alpha = 0.28f) else Hairline,
+        ),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Privileged kernel reads",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary,
+                )
+                Spacer(Modifier.width(8.dp))
+                val chipShape = RoundedCornerShape(50)
+                Text(
+                    text = chipText,
+                    modifier = Modifier
+                        .background(chipColor.copy(alpha = 0.12f), chipShape)
+                        .border(1.dp, chipColor.copy(alpha = 0.28f), chipShape)
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.4.sp),
+                    color = chipColor,
+                    maxLines = 1,
+                )
+            }
+
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Android normally blocks charger and USB kernel nodes from apps. With Shizuku " +
+                    "(or Sui with Magisk) running as ADB shell or root, Charge Scope can read power_supply " +
+                    "nodes through a privileged helper: real PPS, Quick Charge and USB PD states, plus " +
+                    "charger VBUS, input current and input power. It’s optional — without it the app still " +
+                    "works and labels its guesses.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary,
+            )
+
+            if (status.message.isNotBlank()) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = status.message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (active) ChargeGreen else TextSecondary,
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                when (status.state) {
+                    PrivilegedState.SHIZUKU_NOT_INSTALLED -> {
+                        PrimarySheetAction(text = "Get Shizuku", onClick = onGetShizuku, modifier = Modifier.weight(1f))
+                        SecondarySheetAction(text = "Re-check", onClick = onRefresh, modifier = Modifier.weight(1f))
+                    }
+                    PrivilegedState.SHIZUKU_NOT_RUNNING -> {
+                        PrimarySheetAction(text = "Open Shizuku", onClick = onOpenManager, modifier = Modifier.weight(1f))
+                        SecondarySheetAction(text = "Re-check", onClick = onRefresh, modifier = Modifier.weight(1f))
+                    }
+                    PrivilegedState.PERMISSION_NEEDED, PrivilegedState.PERMISSION_DENIED -> {
+                        PrimarySheetAction(text = "Grant access", onClick = onRequestAccess, modifier = Modifier.weight(1f))
+                        SecondarySheetAction(text = "Open Shizuku", onClick = onOpenManager, modifier = Modifier.weight(1f))
+                    }
+                    PrivilegedState.ERROR, PrivilegedState.UNAVAILABLE -> {
+                        PrimarySheetAction(text = "Re-check", onClick = onRefresh, modifier = Modifier.weight(1f))
+                        SecondarySheetAction(text = "Open Shizuku", onClick = onOpenManager, modifier = Modifier.weight(1f))
+                    }
+                    PrivilegedState.CHECKING, PrivilegedState.STARTING,
+                    PrivilegedState.ACTIVE_SHELL, PrivilegedState.ACTIVE_ROOT -> {
+                        SecondarySheetAction(text = "Re-check Shizuku", onClick = onRefresh, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrimarySheetAction(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.height(44.dp),
+        shape = RoundedCornerShape(14.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = ChargeGreen, contentColor = Ink),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun SecondarySheetAction(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.height(44.dp),
+        shape = RoundedCornerShape(14.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+        border = BorderStroke(1.dp, Hairline),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+        )
+    }
+}
+
+private fun openShizukuManager(context: Context, fallback: () -> Unit) {
+    val launchIntent = context.packageManager.getLaunchIntentForPackage(
+        ShizukuKernelBridge.SHIZUKU_MANAGER_PACKAGE,
+    )
+    if (launchIntent == null) {
+        fallback()
+        return
+    }
+    try {
+        context.startActivity(launchIntent)
+    } catch (_: Throwable) {
+        fallback()
+    }
+}
+
+@Composable
 private fun ProtocolEvidenceSection(snapshot: ChargeSnapshot?) {
     val protocol = snapshot?.protocol
     val wired = snapshot?.power?.hasWired == true
@@ -326,10 +535,12 @@ private fun ProtocolEvidenceSection(snapshot: ChargeSnapshot?) {
     } else if (evidence.isEmpty()) {
         Text(
             text = if (snapshot != null && wired) {
-                "No charger protocol nodes were readable. Enable a wired charger reading to see an estimate."
+                "No charger protocol nodes were readable from the app process. Enable Shizuku above for real " +
+                    "kernel reads on this device, or rely on the clearly labelled estimate."
             } else {
                 "No charger protocol evidence to show right now. Connect a USB charger: direct kernel nodes are " +
-                    "used where readable, and an explicitly labelled estimate is shown where they are not."
+                    "used where readable (directly or via Shizuku), and an explicitly labelled estimate is shown " +
+                    "where they are not."
             },
             style = MaterialTheme.typography.bodySmall,
             color = TextSecondary,

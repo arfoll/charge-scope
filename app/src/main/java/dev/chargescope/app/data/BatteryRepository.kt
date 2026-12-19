@@ -33,18 +33,22 @@ import android.os.Build
  */
 class BatteryRepository(
     context: Context,
-    private val probe: KernelChargerProbe = KernelChargerProbe(),
+    private val privilegedSource: PrivilegedKernelSource? = null,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val appContext = context.applicationContext
     private val batteryManager =
         appContext.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
     private val usbDataProbe = UsbDataProbe(appContext)
+    private val appReader = FileSysfsReader()
 
     fun read(): ChargeSnapshot {
         val now = clock()
-        val kernel = probe.probe()
-        val usbData = usbDataProbe.probe()
+        // Use the optional Shizuku kernel dump when active; otherwise read sysfs as this app.
+        val privilegedReader = privilegedSource?.reader()
+        val kernelReader: SysfsReader = privilegedReader ?: appReader
+        val kernel = KernelChargerProbe(kernelReader).probe()
+        val usbData = usbDataProbe.probe(kernelReader)
         val intent = readBatteryIntent()
 
         val plugged = intent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
@@ -111,11 +115,25 @@ class BatteryRepository(
                 extraEvidence = kernel.extraEvidence,
             ),
         )
+        // Record when the kernel attributes came from the optional privileged helper so the
+        // evidence sheet can distinguish a Shizuku shell/root read from an ordinary app read.
+        val privilegedLabel = if (privilegedReader != null) {
+            privilegedSource?.label() ?: "Shizuku"
+        } else {
+            null
+        }
+        val sourcedProtocol = if (privilegedLabel != null) {
+            detectedProtocol.copy(
+                evidence = listOf("privileged kernel source: $privilegedLabel") + detectedProtocol.evidence,
+            )
+        } else {
+            detectedProtocol
+        }
         // When the kernel gives no direct protocol answer, attach a clearly-labelled guess built
         // from charging power, charger limits and whether the port has an active data host.
-        val protocol = if (detectedProtocol.negotiated == NegotiatedProtocol.UNKNOWN && power.hasWired) {
+        val protocol = if (sourcedProtocol.negotiated == NegotiatedProtocol.UNKNOWN && power.hasWired) {
             val dataHostAttached = usbData.hasDataLink && usbData.role != UsbDataRole.HOST
-            detectedProtocol.copy(
+            sourcedProtocol.copy(
                 estimate = ProtocolEstimator.estimate(
                     power = power,
                     status = status,
@@ -128,7 +146,7 @@ class BatteryRepository(
                 ),
             )
         } else {
-            detectedProtocol
+            sourcedProtocol
         }
 
         return ChargeSnapshot(

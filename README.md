@@ -4,7 +4,9 @@
 
 Charge Scope shows what your phone's battery and USB port are actually doing: net battery charging wattage, cell voltage and current, temperature, charger-side limits, whether PPS / Quick Charge / USB PD is active (or an explicitly labelled guess when the kernel hides it), and the data-side USB connection (MTP, PTP, ADB, tethering, data role and link speed when exposed). A second pane turns recent readings into a few simple history graphs.
 
-No ads, no analytics, no network permission, no root. Free software under **GPL-3.0-or-later**.
+For **real protocol detection** on locked-down phones like Pixel, Charge Scope can optionally read kernel charger and USB nodes through a [Shizuku](https://shizuku.rikka.app/) helper running as ADB shell or root — no computer or root required for the core app.
+
+No ads, no analytics, no `INTERNET`, no runtime permissions. Free software under **GPL-3.0-or-later**.
 
 | Live | History | About |
 | --- | --- | --- |
@@ -16,14 +18,15 @@ No ads, no analytics, no network permission, no root. Free software under **GPL-
 
 - **One big number:** net battery power in watts (voltage × current at the cell), with direction, charging state and plug source.
 - **Charging protocol card:** PPS, Quick Charge and USB PD states, plus the overall negotiated mode.
-  - When kernel nodes are readable, it shows direct readings (`Active` / `Not active`) with evidence.
+  - When kernel nodes are readable (directly or through the optional Shizuku helper), it shows direct readings (`Active` / `Not active`) with evidence.
   - When they are not, it shows an amber **`EST. …`** guess with Likely / Possible / Unlikely labels and the reasoning. Guesses are never presented as readings.
-- **USB data card:** detects a data connection to a host such as a PC using Android's sticky USB state broadcast; shows active modes/functions (MTP, PTP, ADB, RNDIS/NCM tethering, UVC, MIDI, …), data role, and USB generation/link speed when kernel UDC nodes are readable.
+- **Optional real detection via Shizuku:** with Shizuku running (ADB shell or root/Sui), a small privileged helper reads `power_supply` nodes for real PPS / Quick Charge / USB PD states, charger VBUS, input current, input power and kernel limits. On Pixel this turns the protocol card from an amber estimate into green direct readings. Setup is guided from the About sheet.
+- **USB data card:** detects a data connection to a host such as a PC using Android's sticky USB state broadcast; shows active modes/functions (MTP, PTP, ADB, RNDIS/NCM tethering, UVC, MIDI, …), data role, and USB generation/link speed when kernel UDC nodes or the hidden `UsbManager` bandwidth API are available through the helper.
 - **Battery numbers:** voltage, current, level, temperature, time to full, average current, health, technology, cycle count, remaining energy and charge counter.
 - **USB input numbers:** charger VBUS voltage, input current, input power, reported charger limit, kernel input current/power limits.
 - **History pane:** 5 minute / 15 minute / 1 hour windows with battery power, voltage, current and temperature charts, plus Now / Peak / Average power for the selected window. One sample is stored every two seconds; the most recent hour is kept locally.
 - **About & settings sheet:** explanation of data sources, raw protocol and USB evidence, a polarity-invert switch for ROMs that reverse current sign, developer credit and license link.
-- **Privacy by design:** no permissions at all — no `INTERNET`, no location, no foreground service, no root. History stays in the app's private storage.
+- **Privacy by design:** no `INTERNET`, no location, no foreground service, no runtime permissions, no ads, no analytics. History stays in the app's private storage. The optional Shizuku dependency declares a signature-level manager permission used only to talk to the Shizuku app; nothing is granted unless you approve Charge Scope inside Shizuku.
 
 ## Install
 
@@ -61,12 +64,12 @@ A CI workflow at `.github/workflows/android.yml` runs the unit tests, builds the
 | Reading | Source | Notes |
 | --- | --- | --- |
 | Power, voltage, current, level, temperature, status, health, cycle count | `BatteryManager` / `ACTION_BATTERY_CHANGED` | Public Android API. Battery power = cell voltage × current entering the cell (positive = charging, negative = discharging). It is net battery power, not wall-adapter draw. |
-| Charger VBUS, input current, input power, kernel limits | `/sys/class/power_supply` | Best effort. Absent on most retail builds because SELinux blocks the nodes from apps. Unit heuristics accept µV/mV, µA/mA and µW/mW. |
+| Charger VBUS, input current, input power, kernel limits | `/sys/class/power_supply` (directly or via Shizuku helper) | Best effort. Absent to the app process on most retail builds because SELinux blocks the nodes. The optional Shizuku helper reads them as shell/root and returns a `CSK1` snapshot. Unit heuristics accept µV/mV, µA/mA and µW/mW. |
 | Reported charger limit | Hidden AOSP battery extras + kernel fallback | Best-effort `max_charging_voltage` / `max_charging_current` hints (also visible in `dumpsys battery`). Not negotiated values. |
-| PPS / Quick Charge / USB PD (direct) | Kernel `usb_type`, `real_type`, `charger_type`, `type`, `online`, `pps_active`, `pd_active` | Only labelled `Active` when those nodes actually say so. |
+| PPS / Quick Charge / USB PD (direct) | Kernel `usb_type`, `real_type`, `charger_type`, `type`, `online`, `pps_active`, `pd_active` | Only labelled `Active` when those nodes actually say so. The Shizuku helper reads the same nodes with shell/root identity. |
 | PPS / Quick Charge / USB PD (estimate) | Heuristic in `ProtocolEstimator` | Shown only when no direct conclusion is possible. Uses charging power, VBUS/limit hints, current limit and whether a USB data host is attached. Always marked `EST.`. |
 | USB data mode and functions | Sticky `android.hardware.usb.action.USB_STATE` broadcast | Extras such as `connected`, `configured`, `host_connected`, `unlocked`, `mtp`, `ptp`, `adb`, `rndis`, `ncm`, `midi`, `uvc`, `audio_source`, `accessory`. |
-| USB link speed / generation and data role (direct) | `/sys/class/udc/<name>/current_speed`, `/sys/class/typec/port0/data_role` | Best effort. Speed is never guessed: Android has no public API for it, and the system API (`getUsbBandwidthMbps`) requires `MANAGE_USB`. When the kernel blocks the nodes, the card says **Not exposed**. |
+| USB link speed / generation and data role (direct) | `/sys/class/udc/<name>/current_speed`, `/sys/class/typec/port0/data_role`; fallback hidden `UsbManager.getUsbBandwidthMbps()` | Read through the Shizuku helper when the OS allows it. Speed is never guessed: when both the sysfs nodes and the hidden system API are unavailable, the card says **Not exposed**. |
 
 ### How the protocol guess works
 
@@ -81,9 +84,31 @@ When kernel protocol data is unavailable, Charge Scope attaches a clearly-marked
 
 These are heuristics. A 9 V fixed rail from a USB-A Quick Charge charger can look identical to USB PD without kernel data, which is why the card always says it is estimating and shows the per-protocol confidence.
 
-### A note on retail devices (including Pixel)
+### Real detection with Shizuku (optional, uses non-public interfaces)
 
-On a stock Pixel 8a (and many other retail Android phones), SELinux denies app access to `/sys/class/power_supply`, `/sys/class/udc` and `/sys/class/typec`. Android also has no public API for charger negotiation, so direct PPS/QC/PD readings and VBUS measurements are unavailable there. Charge Scope does not hide this: it falls back to clearly labelled estimates for protocols and shows **Not exposed** for missing charger/speed values. On devices or custom ROMs where those kernel nodes are readable to apps, the direct values appear automatically.
+On a stock Pixel 8a (and many other retail Android phones), SELinux denies normal apps access to `/sys/class/power_supply`, `/sys/class/udc` and `/sys/class/typec`. There is no public Android API for charger negotiation or USB link speed. Without help, Charge Scope falls back to clearly labelled **EST.** guesses and **Not exposed** labels.
+
+Because you are comfortable with non-public interfaces, Charge Scope can go further through **Shizuku**:
+
+1. Install Shizuku from [shizuku.rikka.app](https://shizuku.rikka.app/download/), or use **Sui** (Magisk) if the device is rooted.
+2. Start Shizuku. On Android 11+ non-rooted devices this uses Wireless debugging on the phone; root users can start it directly. Shizuku must be restarted after a reboot unless it is started as root/Sui.
+3. Open Charge Scope → gear icon → **REAL DETECTION VIA SHIZUKU (OPTIONAL)** → **Grant access**.
+4. Once the card says **ACTIVE**, the app binds a small read-only helper service (`IChargeKernelService`) that runs under Shizuku's identity — UID 2000 (ADB shell) or UID 0 (root/Sui). It returns a base64 `CSK1` dump of selected kernel attributes and the About sheet records the privileged source in the evidence list.
+
+What the helper unlocks:
+
+- **Direct PPS / Quick Charge / USB PD states** from `usb_type`, `real_type`, `charger_type`, `online`, `pps_active` and `pd_active`. On a Pixel connected to a PC SDP port, `usb/usb_type = Unknown [SDP] CDP DCP` becomes a green direct `USB SDP` reading instead of an estimate. With a PPS charger, the bracketed `[PD_PPS]` token is read directly.
+- **Real charger-side measurements:** VBUS (`usb/voltage_now`), input current (`usb/current_now`), input power, reported voltage/current maxima and kernel input limits.
+- **USB link speed and Type-C data role** when the helper can read the UDC/Type-C nodes (for example Shizuku started as root/Sui, or an OEM that permits shell reads). The helper also makes a **best-effort reflective call to the hidden/system `UsbManager.getUsbBandwidthMbps()`** from inside the privileged process; if the running Android build includes that API, its flag is enabled and the backend holds `MANAGE_USB`, the value (for example `480` → USB 2.0 High Speed) is shown. If not, the app still reports **Not exposed** rather than guessing.
+- **No hidden APIs in the app process:** all non-SDK calls (the `USB_STATE` broadcast extras, the Shizuku UserService, the optional `UsbManager` reflection) live in the helper or use broadcast extras; the app itself keeps no `INTERNET` permission and no runtime permissions.
+
+Limitations to expect on a retail Pixel:
+
+- Shizuku started over ADB shell can read `power_supply`, so protocol and VBUS/input current become real. SELinux still denies `/sys/class/udc` and `/sys/class/typec` even to the shell helper, so speed may still show **Not exposed** unless the hidden `UsbManager` bandwidth API is present and enabled, or you use root/Sui.
+- The helper is read-only, bound only to the Charge Scope app process (`daemon(false)`), and unbound when the ViewModel is cleared. It never writes to kernel nodes.
+- Shizuku must be installed separately; Charge Scope links to it in the About sheet and remains fully usable without it.
+
+Without Shizuku, direct values still appear automatically on devices or custom ROMs where app-side kernel reads are permitted.
 
 ## Project layout
 
@@ -94,21 +119,27 @@ app/src/main/java/dev/chargescope/app/
     BatteryRepository.kt       Combines BatteryManager, kernel probe and USB probe
     ChargeModels.kt            Snapshot, sample, plug and status models
     HistoryStore.kt            Ring-buffer persistence (atomic binary file)
+    KernelDump.kt              CSK1 dump codec/collector + DumpSysfsReader for privileged reads
+    Privileged.kt              Shizuku bridge state and PrivilegedKernelSource interface
     ProtocolDetector.kt        Direct protocol classification from kernel values
     ProtocolEstimator.kt       Clearly-labelled heuristic guesses
     Sysfs.kt                   Unit-tolerant sysfs parsing and kernel probe
     UsbData.kt                 USB data models
-    UsbDataProbe.kt            Sticky USB_STATE broadcast + UDC/Type-C sysfs
+    UsbDataProbe.kt            Sticky USB_STATE broadcast + UDC/Type-C sysfs + hidden-API mapping
+  privileged/
+    ChargeKernelService.kt     Optional Shizuku UserService (shell/root kernel reader)
+    ShizukuKernelBridge.kt     Availability, permission, helper binding and CSK1 retrieval
   ui/
-    ChargeViewModel.kt         Polling (1 s), sampling (2 s), history, polarity setting
+    ChargeViewModel.kt         Polling (1 s), sampling (2 s), history, polarity, Shizuku bridge
     ChargeScopeApp.kt          Header, two-pane tab/pager, about sheet wiring
     LiveScreen.kt              Number tiles and cards
     HistoryScreen.kt           Window selector, summary, chart cards
-    AboutSheet.kt              Settings, evidence, data sources, developer credit
+    AboutSheet.kt              Settings, Shizuku card, evidence, data sources, developer credit
     components/                Hero, protocol card, USB data card, metrics, charts
     theme/                     Dark instrument-panel palette and typography
   util/                        Formatting helpers
-app/src/test/                  JVM unit tests (72 tests)
+app/src/main/aidl/             IChargeKernelService.aidl for the Shizuku helper
+app/src/test/                  JVM unit tests (85 tests)
 ```
 
 ## Testing
@@ -117,11 +148,13 @@ app/src/test/                  JVM unit tests (72 tests)
 ./gradlew testDebugUnitTest
 ```
 
-Unit tests cover protocol classification, the estimation rules, unit-tolerant sysfs parsing, history persistence, USB speed parsing, USB data presentation, number formatting and polarity inversion.
+Unit tests cover protocol classification, the estimation rules, unit-tolerant sysfs parsing, history persistence, USB speed parsing (including the hidden `UsbManager` bandwidth mapping), USB data presentation, the `CSK1` privileged kernel dump codec/collector, a Pixel-derived SDP/PPS fixture and number formatting/polarity inversion.
+
+The Shizuku helper itself is an Android UserService and needs a device with Shizuku for an end-to-end test; its data path (collector → codec → reader → probes) is covered by the JVM tests.
 
 ## Contributing
 
-Issues and pull requests are welcome. Please keep the core promises intact: no network permission, no ads/analytics, and any guessed value must be visibly marked as an estimate.
+Issues and pull requests are welcome. Please keep the core promises intact: no `INTERNET`, no ads/analytics, and any guessed value must be visibly marked as an estimate.
 
 ## Credits
 

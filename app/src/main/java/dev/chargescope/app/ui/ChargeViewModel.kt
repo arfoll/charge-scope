@@ -25,7 +25,9 @@ import androidx.lifecycle.viewModelScope
 import dev.chargescope.app.data.BatteryRepository
 import dev.chargescope.app.data.ChargeSnapshot
 import dev.chargescope.app.data.HistoryStore
+import dev.chargescope.app.data.PrivilegedStatus
 import dev.chargescope.app.data.Sample
+import dev.chargescope.app.privileged.ShizukuKernelBridge
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -48,7 +50,9 @@ import kotlinx.coroutines.withContext
  */
 class ChargeViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private val repository = BatteryRepository(application)
+    private val privilegedBridge = ShizukuKernelBridge(application)
+    val privilegedStatus: StateFlow<PrivilegedStatus> = privilegedBridge.status
+    private val repository = BatteryRepository(application, privilegedSource = privilegedBridge)
     private val historyStore = HistoryStore(File(application.filesDir, HISTORY_FILE))
 
     private val _invertPolarity = MutableStateFlow(prefs.getBoolean(KEY_INVERT_POLARITY, false))
@@ -115,6 +119,21 @@ class ChargeViewModel(application: Application) : AndroidViewModel(application) 
         if (_invertPolarity.value == inverted) return
         _invertPolarity.value = inverted
         prefs.edit().putBoolean(KEY_INVERT_POLARITY, inverted).apply()
+    }
+
+    /** Requests Shizuku access, or re-binds the helper if permission is already granted. */
+    fun requestPrivilegedAccess() {
+        privilegedBridge.requestPermission()
+    }
+
+    /** Re-checks Shizuku installation, service, permission and helper binding. */
+    fun refreshPrivilegedAccess() {
+        privilegedBridge.refresh()
+    }
+
+    override fun onCleared() {
+        privilegedBridge.close()
+        super.onCleared()
     }
 
     private companion object {

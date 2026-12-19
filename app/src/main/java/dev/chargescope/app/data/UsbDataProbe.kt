@@ -34,6 +34,12 @@ import java.util.Locale
  * API at all, so it is read from `/sys/class/udc/<name>/current_speed` when readable and
  * otherwise reported as unavailable (never guessed).
  */
+internal data class KernelUsbData(
+    val linkSpeed: UsbLinkSpeed? = null,
+    val dataRole: UsbDataRole? = null,
+    val evidence: List<String> = emptyList(),
+)
+
 class UsbDataProbe(
     context: Context,
     private val reader: SysfsReader = FileSysfsReader(),
@@ -45,14 +51,8 @@ class UsbDataProbe(
         appContext.getSystemService(Context.USB_SERVICE) as? UsbManager
     }
 
-    private data class KernelUsbData(
-        val linkSpeed: UsbLinkSpeed? = null,
-        val dataRole: UsbDataRole? = null,
-        val evidence: List<String> = emptyList(),
-    )
-
-    fun probe(): UsbDataInfo {
-        val kernel = probeKernel()
+    fun probe(kernelReader: SysfsReader = reader): UsbDataInfo {
+        val kernel = probeKernelReader(kernelReader, udcBase, typecBase)
         val evidence = kernel.evidence.toMutableList()
         val sticky = readUsbStateIntent()
 
@@ -125,44 +125,64 @@ class UsbDataProbe(
         return runCatching { usbManager?.deviceList?.size ?: 0 }.getOrDefault(0)
     }
 
-    private fun probeKernel(): KernelUsbData {
-        val evidence = mutableListOf<String>()
-
-        var linkSpeed: UsbLinkSpeed? = null
-        val udcNames = reader.list(udcBase).orEmpty().filter { it.isNotBlank() }.sorted()
-        for (name in udcNames) {
-            val raw = reader.read("$udcBase/$name/current_speed") ?: continue
-            evidence += "udc/$name/current_speed = $raw"
-            linkSpeed = parseLinkSpeed(raw)
-            if (linkSpeed != null) break
-        }
-
-        var dataRole: UsbDataRole? = null
-        val ports = reader.list(typecBase).orEmpty()
-            .filter { it.startsWith("port") }
-            .sorted()
-        for (port in ports) {
-            val raw = reader.read("$typecBase/$port/data_role") ?: continue
-            evidence += "typec/$port/data_role = $raw"
-            val token = ProtocolDetector.selectToken(raw).lowercase(Locale.ROOT)
-            dataRole = when (token) {
-                "device", "ufp" -> UsbDataRole.DEVICE
-                "host", "dfp" -> UsbDataRole.HOST
-                else -> null
-            }
-            if (dataRole != null) break
-        }
-
-        return KernelUsbData(linkSpeed = linkSpeed, dataRole = dataRole, evidence = evidence)
-    }
-
     companion object {
         // Values from AOSP UsbManager (hidden @SystemApi constants, stable since Android 6).
         const val ACTION_USB_STATE = "android.hardware.usb.action.USB_STATE"
+        const val API_HINT_USB_BANDWIDTH = "usb_bandwidth_mbps"
         private const val EXTRA_CONNECTED = "connected"
         private const val EXTRA_CONFIGURED = "configured"
         private const val EXTRA_HOST_CONNECTED = "host_connected"
         private const val EXTRA_UNLOCKED = "unlocked"
+
+        /**
+         * Pure kernel-side probe shared by the normal path and the privileged Shizuku dump.
+         * Reads UDC link speed and Type-C data role from the supplied [kernelReader].
+         */
+        internal fun probeKernelReader(
+            kernelReader: SysfsReader,
+            udcBase: String = "/sys/class/udc",
+            typecBase: String = "/sys/class/typec",
+        ): KernelUsbData {
+            val evidence = mutableListOf<String>()
+
+            var linkSpeed: UsbLinkSpeed? = null
+            val udcNames = kernelReader.list(udcBase).orEmpty().filter { it.isNotBlank() }.sorted()
+            for (name in udcNames) {
+                val raw = kernelReader.read("$udcBase/$name/current_speed") ?: continue
+                evidence += "udc/$name/current_speed = $raw"
+                linkSpeed = parseLinkSpeed(raw)
+                if (linkSpeed != null) break
+            }
+
+            // On devices where SELinux blocks the UDC node even from the helper, fall back to
+            // the hidden UsbManager bandwidth value if the privileged helper could read it.
+            if (linkSpeed == null) {
+                val bandwidth = kernelReader.readApiHint(API_HINT_USB_BANDWIDTH)
+                val parsed = bandwidth?.let(::parseUsbManagerBandwidth)
+                if (bandwidth != null && parsed != null) {
+                    evidence += "UsbManager.getUsbBandwidthMbps = $bandwidth"
+                    linkSpeed = parsed
+                }
+            }
+
+            var dataRole: UsbDataRole? = null
+            val ports = kernelReader.list(typecBase).orEmpty()
+                .filter { it.startsWith("port") }
+                .sorted()
+            for (port in ports) {
+                val raw = kernelReader.read("$typecBase/$port/data_role") ?: continue
+                evidence += "typec/$port/data_role = $raw"
+                val token = ProtocolDetector.selectToken(raw).lowercase(Locale.ROOT)
+                dataRole = when (token) {
+                    "device", "ufp" -> UsbDataRole.DEVICE
+                    "host", "dfp" -> UsbDataRole.HOST
+                    else -> null
+                }
+                if (dataRole != null) break
+            }
+
+            return KernelUsbData(linkSpeed = linkSpeed, dataRole = dataRole, evidence = evidence)
+        }
 
         /**
          * Map a Linux UDC `current_speed` token to a USB marketing name and bit rate. Returns null
@@ -195,6 +215,26 @@ class UsbDataProbe(
                     UsbLinkSpeed("USB 1.1", "1.5 Mbps", "Low Speed", display)
 
                 else -> UsbLinkSpeed("USB", display, "Link speed", display)
+            }
+        }
+
+        /**
+         * Map the return value of the hidden/system `UsbManager.getUsbBandwidthMbps()` call
+         * (attempted inside the Shizuku UserService) to a human-readable link speed. AOSP uses
+         * 2 / 12 / 480 / 5120 / 10240 / 20480 / 40960; 5000/10000/20000/40000 are accepted too for
+         * builds or wrappers that expose plain Mbps. Unknown (-1) and other values return null.
+         */
+        fun parseUsbManagerBandwidth(raw: String): UsbLinkSpeed? {
+            val value = raw.trim().toIntOrNull() ?: return null
+            return when (value) {
+                2 -> UsbLinkSpeed("USB 1.1", "1.5 Mbps", "Low Speed", "UsbManager=$value")
+                12 -> UsbLinkSpeed("USB 1.1", "12 Mbps", "Full Speed", "UsbManager=$value")
+                480 -> UsbLinkSpeed("USB 2.0", "480 Mbps", "High Speed", "UsbManager=$value")
+                5000, 5120 -> UsbLinkSpeed("USB 3.2 Gen 1", "5 Gbps", "SuperSpeed", "UsbManager=$value")
+                10000, 10240 -> UsbLinkSpeed("USB 3.2 Gen 2", "10 Gbps", "SuperSpeed+", "UsbManager=$value")
+                20000, 20480 -> UsbLinkSpeed("USB 3.2 Gen 2×2", "20 Gbps", "SuperSpeed+ 20G", "UsbManager=$value")
+                40000, 40960 -> UsbLinkSpeed("USB4", "40 Gbps", "40G", "UsbManager=$value")
+                else -> null
             }
         }
     }

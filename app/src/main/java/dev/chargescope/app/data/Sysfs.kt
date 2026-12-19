@@ -25,6 +25,12 @@ import kotlin.math.abs
 interface SysfsReader {
     fun read(path: String): String?
     fun list(path: String): List<String>?
+
+    /**
+     * Optional hint produced by the privileged helper from a hidden Android API rather than a
+     * sysfs file. Only [DumpSysfsReader] returns values; ordinary app-side reads have none.
+     */
+    fun readApiHint(name: String): String? = null
 }
 
 class FileSysfsReader : SysfsReader {

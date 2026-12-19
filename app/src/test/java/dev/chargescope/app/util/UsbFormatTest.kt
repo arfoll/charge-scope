@@ -71,6 +71,44 @@ class UsbFormatTest {
     }
 
     @Test
+    fun `hidden UsbManager bandwidth values map to link speed labels`() {
+        val low = UsbDataProbe.parseUsbManagerBandwidth("2")!!
+        assertEquals("USB 1.1", low.version)
+        assertEquals("1.5 Mbps", low.rate)
+
+        val full = UsbDataProbe.parseUsbManagerBandwidth("12")!!
+        assertEquals("USB 1.1", full.version)
+        assertEquals("12 Mbps", full.rate)
+
+        val high = UsbDataProbe.parseUsbManagerBandwidth("480")!!
+        assertEquals("USB 2.0", high.version)
+        assertEquals("480 Mbps", high.rate)
+        assertEquals("High Speed", high.speedClass)
+
+        val gen1 = UsbDataProbe.parseUsbManagerBandwidth("5120")!!
+        assertEquals("USB 3.2 Gen 1", gen1.version)
+        assertEquals("5 Gbps", gen1.rate)
+
+        val gen2 = UsbDataProbe.parseUsbManagerBandwidth("10240")!!
+        assertEquals("USB 3.2 Gen 2", gen2.version)
+        assertEquals("10 Gbps", gen2.rate)
+
+        assertEquals("USB 3.2 Gen 2×2", UsbDataProbe.parseUsbManagerBandwidth("20480")!!.version)
+        assertEquals("20 Gbps", UsbDataProbe.parseUsbManagerBandwidth("20480")!!.rate)
+        assertEquals("USB4", UsbDataProbe.parseUsbManagerBandwidth("40960")!!.version)
+        assertEquals("40 Gbps", UsbDataProbe.parseUsbManagerBandwidth("40960")!!.rate)
+
+        // Plain-Mbps variants are accepted as well.
+        assertEquals("USB 3.2 Gen 1", UsbDataProbe.parseUsbManagerBandwidth("5000")!!.version)
+        assertEquals("USB 3.2 Gen 2", UsbDataProbe.parseUsbManagerBandwidth("10000")!!.version)
+
+        assertNull(UsbDataProbe.parseUsbManagerBandwidth("-1"))
+        assertNull(UsbDataProbe.parseUsbManagerBandwidth("0"))
+        assertNull(UsbDataProbe.parseUsbManagerBandwidth("12345"))
+        assertNull(UsbDataProbe.parseUsbManagerBandwidth("nonsense"))
+    }
+
+    @Test
     fun `MTP plus ADB on a PC shows mode, function descriptions and link speed`() {
         val info = UsbDataInfo(
             usbStateAvailable = true,

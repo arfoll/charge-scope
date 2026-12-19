@@ -2,9 +2,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!--
-        Charge Scope intentionally requests no permissions:
-        no INTERNET, no location, no foreground service, no root.
+        Core monitoring uses no runtime permissions, no INTERNET, no location and no foreground
+        service. Optional real kernel reads go through the Shizuku app (ADB shell or root/Sui);
+        Shizuku's manager permission is declared by its library and brokered by that app.
     -->
+
+    <!-- Lets the About sheet open the Shizuku manager when it is installed. -->
+    <queries>
+        <package android:name="moe.shizuku.manager" />
+    </queries>
 
     <application
         android:allowBackup="true"
@@ -23,6 +29,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Receives Shizuku's binder. Optional: the app works normally without Shizuku. -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
     </application>
 
 </manifest>
