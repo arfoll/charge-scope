@@ -21,6 +21,16 @@ android {
         }
     }
 
+    signingConfigs {
+        getByName("debug") {
+            // Public debug key, checked in so local and CI builds can update each other.
+            storeFile = rootProject.file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
             // The app has no reflection-heavy dependencies; keep it simple and debuggable.
