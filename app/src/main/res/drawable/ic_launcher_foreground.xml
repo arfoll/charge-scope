@@ -1,11 +1,66 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Lightning bolt inside the adaptive-icon safe zone. -->
+    <!-- Scope rings -->
     <path
-        android:fillColor="#56E6A5"
-        android:pathData="M58,25 L37,56 L50,56 L46,83 L71,49 L56,49 Z" />
+        android:fillColor="#00000000"
+        android:strokeColor="#2E56E6A5"
+        android:strokeWidth="1.6"
+        android:pathData="M54,54m-29,0a29,29 0,1 0,58 0a29,29 0,1 0,-58 0" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:pathData="M33.49,33.49A29,29 0,1 0,74.51 33.49">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="30"
+                android:startY="80"
+                android:endX="78"
+                android:endY="24"
+                android:type="linear">
+                <item android:offset="0" android:color="#FF2FD08E" />
+                <item android:offset="0.55" android:color="#FF56E6A5" />
+                <item android:offset="1" android:color="#FFA6FFDF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#0D56E6A5"
+        android:strokeColor="#1F56E6A5"
+        android:strokeWidth="1"
+        android:pathData="M54,54m-22.5,0a22.5,22.5 0,1 0,45 0a22.5,22.5 0,1 0,-45 0" />
+
+    <!-- Gauge ticks -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#8C56E6A5"
+        android:strokeWidth="1.3"
+        android:strokeLineCap="round"
+        android:pathData="M54,80.5L54,83.5M26.5,54L29.5,54M78.5,54L81.5,54" />
+
+    <!-- Lightning bolt -->
+    <path
+        android:strokeColor="#FF56E6A5"
+        android:strokeWidth="1.4"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M57.2,23.5L34.5,57.5L48.6,57.5L44.2,84.5L73.5,48L58.2,48Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="38"
+                android:startY="24"
+                android:endX="70"
+                android:endY="84"
+                android:type="linear">
+                <item android:offset="0" android:color="#FF9BFFD9" />
+                <item android:offset="0.45" android:color="#FF56E6A5" />
+                <item android:offset="1" android:color="#FF2FD08E" />
+            </gradient>
+        </aapt:attr>
+    </path>
 </vector>

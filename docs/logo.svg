@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 108 108">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0A111A"/>
+      <stop offset="0.55" stop-color="#0E1A27"/>
+      <stop offset="1" stop-color="#142B3F"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="52%" r="42%">
+      <stop offset="0" stop-color="#56E6A5" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#56E6A5" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bolt" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#9BFFD9"/>
+      <stop offset="0.45" stop-color="#56E6A5"/>
+      <stop offset="1" stop-color="#2FD08E"/>
+    </linearGradient>
+    <linearGradient id="arc" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#2FD08E"/>
+      <stop offset="0.55" stop-color="#56E6A5"/>
+      <stop offset="1" stop-color="#A6FFDF"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded app-icon tile -->
+  <rect x="0" y="0" width="108" height="108" rx="24" fill="url(#bg)"/>
+  <rect x="0" y="0" width="108" height="108" rx="24" fill="url(#glow)"/>
+
+  <!-- Scope rings -->
+  <circle cx="54" cy="54" r="29" fill="none" stroke="#56E6A5" stroke-opacity="0.18" stroke-width="1.6"/>
+  <path d="M 33.49 33.49 A 29 29 0 1 0 74.51 33.49"
+        fill="none" stroke="url(#arc)" stroke-width="2.8" stroke-linecap="round"/>
+  <circle cx="54" cy="54" r="22.5" fill="#56E6A5" fill-opacity="0.05"
+          stroke="#56E6A5" stroke-opacity="0.12" stroke-width="1"/>
+
+  <!-- Gauge ticks -->
+  <g stroke="#56E6A5" stroke-opacity="0.55" stroke-width="1.3" stroke-linecap="round">
+    <line x1="54" y1="80.5" x2="54" y2="83.5"/>
+    <line x1="26.5" y1="54" x2="29.5" y2="54"/>
+    <line x1="78.5" y1="54" x2="81.5" y2="54"/>
+  </g>
+
+  <!-- Lightning bolt -->
+  <path d="M 57.2 23.5 L 34.5 57.5 L 48.6 57.5 L 44.2 84.5 L 73.5 48 L 58.2 48 Z"
+        fill="url(#bolt)" stroke="#56E6A5" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

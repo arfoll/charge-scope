@@ -1,5 +1,7 @@
 # Charge Scope
 
+<p align="center"><img src="docs/logo.svg" alt="Charge Scope logo" width="160"></p>
+
 **A clean, private Android monitor for USB charging power, charging protocol and USB data links.**
 
 Charge Scope shows what your phone's battery and USB port are actually doing: net battery charging wattage, cell voltage and current, temperature, charger-side limits, whether PPS / Quick Charge / USB PD is active (or an explicitly labelled guess when the kernel hides it), and the data-side USB connection (MTP, PTP, ADB, tethering, data role and link speed when exposed). A second pane turns recent readings into a few simple history graphs.
@@ -40,6 +42,17 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 Or open the project in Android Studio (Ladybug or newer) and press **Run**.
 
+### Install the latest CI build
+
+Every push to `main` builds and tests the debug APK, uploads it as a workflow artifact and refreshes the [`ci-latest` prerelease](https://github.com/arfoll/charge-scope/releases/tag/ci-latest) with `charge-scope-latest.apk`. With your phone connected over USB and `gh` + `adb` installed:
+
+```sh
+scripts/install-latest.sh           # download the latest published APK and install it
+scripts/install-latest.sh --build   # trigger a fresh CI build, wait, then install
+```
+
+If more than one device is attached, set `ANDROID_SERIAL` to choose one. The script launches the app after installing.
+
 ## Build from source
 
 Prerequisites:
@@ -57,7 +70,7 @@ cd charge-scope
 
 The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. No extra configuration is needed; the Gradle wrapper downloads the correct Gradle version.
 
-A CI workflow at `.github/workflows/android.yml` runs the unit tests, builds the debug APK and uploads it as a workflow artifact on every push and pull request.
+A CI workflow at `.github/workflows/android.yml` runs the unit tests, builds the debug APK and uploads it as a workflow artifact on every push and pull request. On pushes to `main` (and manual `workflow_dispatch` runs) it also publishes the APK to the rolling `ci-latest` prerelease, which `scripts/install-latest.sh` downloads and installs over ADB.
 
 ## How the readings work
 
