@@ -398,8 +398,8 @@ private fun PrivilegedDetectionSection(
                 text = "Android normally blocks charger and USB kernel nodes from apps. With Shizuku " +
                     "(or Sui with Magisk) running as ADB shell or root, Charge Scope can read power_supply " +
                     "nodes through a privileged helper: real PPS, Quick Charge and USB PD states, plus " +
-                    "charger VBUS, input current and input power. It’s optional — without it the app still " +
-                    "works and labels its guesses.",
+                    "charger VBUS, input current, input power and, where allowed, USB link speed. It’s " +
+                    "optional — without it the app still works and labels its guesses.",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary,
             )

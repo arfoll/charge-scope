@@ -12,7 +12,7 @@ No ads, no analytics, no `INTERNET`, no runtime permissions. Free software under
 | --- | --- | --- |
 | ![Live pane](docs/screenshots/live.jpg) | ![History pane](docs/screenshots/history.jpg) | ![About sheet](docs/screenshots/about.jpg) |
 
-*Screenshots from a Pixel 8a on Android 17 connected to a PC USB data port. This phone's kernel blocks protocol nodes, so the protocol card shows an amber **EST.** guess; the USB DATA card shows the real ADB data link.*
+*Screenshots from a Pixel 8a on Android 17 connected to a PC USB data port with the optional Shizuku helper active (shell, UID 2000). The protocol card shows a direct **USB SDP** reading, USB INPUT shows real VBUS / input current / input power, and USB DATA shows **USB 2.0 · 480 Mbps · High Speed** from the hidden `UsbManager.getUsbBandwidthMbps()` API. Without Shizuku the protocol card shows an amber **EST.** guess and link speed says **Not exposed**.*
 
 ## Features
 
@@ -99,12 +99,17 @@ What the helper unlocks:
 
 - **Direct PPS / Quick Charge / USB PD states** from `usb_type`, `real_type`, `charger_type`, `online`, `pps_active` and `pd_active`. On a Pixel connected to a PC SDP port, `usb/usb_type = Unknown [SDP] CDP DCP` becomes a green direct `USB SDP` reading instead of an estimate. With a PPS charger, the bracketed `[PD_PPS]` token is read directly.
 - **Real charger-side measurements:** VBUS (`usb/voltage_now`), input current (`usb/current_now`), input power, reported voltage/current maxima and kernel input limits.
-- **USB link speed and Type-C data role** when the helper can read the UDC/Type-C nodes (for example Shizuku started as root/Sui, or an OEM that permits shell reads). The helper also makes a **best-effort reflective call to the hidden/system `UsbManager.getUsbBandwidthMbps()`** from inside the privileged process; if the running Android build includes that API, its flag is enabled and the backend holds `MANAGE_USB`, the value (for example `480` → USB 2.0 High Speed) is shown. If not, the app still reports **Not exposed** rather than guessing.
+- **USB link speed and Type-C data role.** The helper first reads UDC/Type-C nodes if the backend can access them (for example Shizuku started as root/Sui). If the UDC speed is unavailable, it makes a **best-effort reflective call to the hidden/system `UsbManager.getUsbBandwidthMbps()`** from inside the privileged process. On the test Pixel 8a (Android 17, Shizuku shell UID 2000) this hidden API worked and reported `480`, which appears as **USB 2.0 · 480 Mbps · High Speed** — matching the host-side USB link. If a build lacks that API/enabled flag or permission, the app still reports **Not exposed** rather than guessing.
 - **No hidden APIs in the app process:** all non-SDK calls (the `USB_STATE` broadcast extras, the Shizuku UserService, the optional `UsbManager` reflection) live in the helper or use broadcast extras; the app itself keeps no `INTERNET` permission and no runtime permissions.
 
-Limitations to expect on a retail Pixel:
+Observed on the test Pixel 8a (Android 17) with Shizuku v13.6.0 started over ADB shell:
 
-- Shizuku started over ADB shell can read `power_supply`, so protocol and VBUS/input current become real. SELinux still denies `/sys/class/udc` and `/sys/class/typec` even to the shell helper, so speed may still show **Not exposed** unless the hidden `UsbManager` bandwidth API is present and enabled, or you use root/Sui.
+- SELinux denied the app process everything, so before Shizuku the protocol card showed an amber estimate and USB DATA showed **Not exposed**.
+- With Shizuku active (shell, UID 2000), `usb/usb_type = Unknown [SDP] CDP DCP` became a direct green **USB SDP** reading (`usb/online = 1`), and USB INPUT filled in real values: **4.60 V VBUS**, **~1.26 A input current**, **~5.8 W input power**, **0.50 A** kernel input current limit.
+- `/sys/class/udc` and `/sys/class/typec` remained blocked even for the shell helper, but the hidden `UsbManager.getUsbBandwidthMbps()` call worked inside the helper and returned `480`, so USB DATA showed **USB 2.0 · 480 Mbps · High Speed**. That matched the host-side USB link speed. On builds/backends where the hidden API is absent or denied, speed stays **Not exposed**; root/Sui can also unlock the UDC nodes directly.
+
+Other limitations:
+
 - The helper is read-only, bound only to the Charge Scope app process (`daemon(false)`), and unbound when the ViewModel is cleared. It never writes to kernel nodes.
 - Shizuku must be installed separately; Charge Scope links to it in the About sheet and remains fully usable without it.
 

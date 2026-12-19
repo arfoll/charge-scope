@@ -299,7 +299,7 @@ class ShizukuKernelBridge(context: Context) : PrivilegedKernelSource {
     }
 
     companion object {
-        const val SHIZUKU_MANAGER_PACKAGE = "moe.shizuku.manager"
+        const val SHIZUKU_MANAGER_PACKAGE = "moe.shizuku.privileged.api"
         const val SHIZUKU_DOWNLOAD_URL = "https://shizuku.rikka.app/download/"
         private const val REQUEST_CODE = 4201
         private const val SERVICE_TAG = "charge-scope-kernel"

@@ -9,7 +9,7 @@
 
     <!-- Lets the About sheet open the Shizuku manager when it is installed. -->
     <queries>
-        <package android:name="moe.shizuku.manager" />
+        <package android:name="moe.shizuku.privileged.api" />
     </queries>
 
     <application
